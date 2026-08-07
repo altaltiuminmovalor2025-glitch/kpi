@@ -465,7 +465,12 @@ tr.sub td{background:var(--g50);font-weight:700;}
 const BASE = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSu3ZxLVYU5I15BjGCKdACCNGAAmgH6Y6KeO7NBz7gL3eh_YHddMACMbR2FWesRIEejxLhmjU94YRWu/pub';
 
 const GID = {
-  interesados : '0',
+  // Pestaña I24_Dashboard: los mismos datos de Interesados pero sólo con las 13
+  // columnas que este tablero lee y sólo el año en curso. Pasa de 15,3 MB a
+  // 1,9 MB (8x menos) y deja fuera E-mail, Teléfono y Mensaje, que se
+  // descargaban al navegador sin que nada los usara.
+  // La hoja completa sigue siendo el gid '0' por si hiciera falta volver.
+  interesados : '226044596',
   rendimientos: '1840377315',
   asesores    : '382191196',
   rol         : '55493113',
