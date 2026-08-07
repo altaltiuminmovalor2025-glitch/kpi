@@ -1,19 +1,26 @@
-# Portafolio de Proyectos RENOVA — Altaltium
+# Tableros — Altaltium Real Estate Solutions
 
-Tablero web del portafolio de proyectos de Altaltium Real Estate Solutions.
+Tableros web publicados con GitHub Pages. Cada uno es una página HTML
+autocontenida que lee sus datos en vivo desde hojas de Google Sheets
+publicadas; no guardan información y se actualizan al recargar.
 
-**Ver el tablero:** https://altaltiuminmovalor2025-glitch.github.io/kpi/
+## Tableros
 
-## Qué es
+| Tablero | Enlace |
+|---|---|
+| **Panel KPI ejecutivo** (página principal) | https://altaltiuminmovalor2025-glitch.github.io/kpi/ |
+| Portafolio de proyectos RENOVA | https://altaltiuminmovalor2025-glitch.github.io/kpi/renova.html |
 
-Una sola página HTML autocontenida. Muestra, por proyecto: ficha técnica,
-ubicación, desglose de unidades, indicadores financieros y cronograma de obra.
+`KPIs.html` se conserva como redirección a la raíz, para que los enlaces
+antiguos sigan funcionando.
 
-Los datos se leen en vivo desde una hoja de Google Sheets publicada; la página
-no guarda información y se actualiza al recargar.
+## Cómo actualizar
 
-## Cómo se publica
+Reemplaza el archivo correspondiente y haz push: los cambios aparecen en
+línea en menos de un minuto.
 
-GitHub Pages sirve el `index.html` de la rama `main`. Para actualizar el
-tablero basta con reemplazar ese archivo y hacer push: los cambios aparecen
-en línea en un par de minutos.
+| Archivo | Contenido |
+|---|---|
+| `index.html` | Panel KPI ejecutivo |
+| `renova.html` | Portafolio RENOVA |
+| `KPIs.html` | Redirección a `index.html` |
