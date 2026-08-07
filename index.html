@@ -495,6 +495,7 @@ const GBD = {B1:'bv1',B2:'bv3'};
 const S = {
   semana: 0,                        // se detecta desde los datos en pintarTodo()
   anio: new Date().getFullYear(),   // idem; ya no va escrito a mano
+  desdeCache: null,                 // marca de tiempo si lo pintado viene de la caché
   semanas: [],
   asesores: [],
   interesados: [],
@@ -867,6 +868,130 @@ const SEMANAS_FALLBACK = [
 // Una sola hoja colgada ya no deja la pantalla de carga puesta un minuto.
 const DEADLINE_MS = 6000;
 
+/* ══════════════════════════════════════════════════════════════════════
+   CACHÉ DE SESIÓN
+   Al abrir, el tablero pinta al instante con lo último que se descargó y
+   refresca en segundo plano. La primera visita no cambia; las recargas y
+   los cambios de pestaña dejan de esperar a Google.
+
+   Se usa sessionStorage y NO localStorage a propósito: el tablero es
+   público y muestra nombres de clientes, así que los datos se borran al
+   cerrar la pestaña en vez de quedarse en la máquina de quien lo abra.
+   ══════════════════════════════════════════════════════════════════════ */
+const CACHE_KEY = 'kpi_cache_v1';
+
+// sessionStorage admite ~5 MB y la hoja de Interesados pesa 15 MB en crudo,
+// así que de las dos hojas grandes se guardan sólo las columnas que el
+// tablero lee y las últimas semanas. Las otras cinco caben enteras.
+const CACHE_SEMANAS = 10;
+const CACHE_COLS = {
+  interesados: ['Asesor','Ciudad','Fecha','Nombre y apellido','Portal','Precio',
+                'Prioridad','Provincia','Score','Tipo de operación','Tipo de propiedad'],
+  crm:         ['Asesor que registró','Citas agendadas','Citas atendidas','Citas canceladas',
+                'Citas reagendadas','Citas registradas','Estatus final','Fecha de registro',
+                'Portal origen','¿Fue traspasado?']
+};
+
+// Resuelve los nombres pedidos contra los encabezados reales con la misma
+// lógica que usa el resto del código, para no perder una columna por una
+// tilde o un espacio de más.
+function columnasCache(rows, nombres) {
+  const encontradas = new Set();
+  nombres.forEach(n => { const k = findCol(rows[0], [n]); if (k) encontradas.add(k); });
+  const cs = getColSemana(rows); if (cs) encontradas.add(cs);
+  const ca = getColAnio(rows);   if (ca) encontradas.add(ca);
+  return [...encontradas];
+}
+
+// Guarda como [columnas] + filas de valores, no como objetos: evita repetir
+// el nombre de cada columna en cada fila y reduce el tamaño unas 3 veces.
+function comprimirHoja(rows, nombres) {
+  if (!rows || !rows.length) return null;
+  const cols = columnasCache(rows, nombres);
+  if (!cols.length) return null;
+
+  const cs = getColSemana(rows), ca = getColAnio(rows);
+  let sel = rows;
+  if (cs) {
+    let anioMax = 0;
+    if (ca) rows.forEach(r => { const a = parseInt(r[ca] || 0); if (a > 1900 && a < 3000 && a > anioMax) anioMax = a; });
+    let semMax = 0;
+    rows.forEach(r => {
+      if (ca && anioMax && parseInt(r[ca] || 0) !== anioMax) return;
+      const s = parseInt(r[cs] || 0); if (s > 0 && s <= 53 && s > semMax) semMax = s;
+    });
+    if (semMax) {
+      const desde = semMax - CACHE_SEMANAS;
+      sel = rows.filter(r => {
+        if (ca && anioMax && parseInt(r[ca] || 0) !== anioMax) return false;
+        const s = parseInt(r[cs] || 0);
+        return s > desde && s <= semMax;
+      });
+    }
+  }
+  return { cols, filas: sel.map(r => cols.map(c => r[c] || '')) };
+}
+
+function descomprimirHoja(paq) {
+  if (!paq || !paq.cols || !paq.filas) return [];
+  return paq.filas.map(f => {
+    const o = {};
+    paq.cols.forEach((c, i) => { o[c] = f[i] || ''; });
+    return o;
+  });
+}
+
+function guardarCache() {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    const paq = {
+      v: 1,
+      guardado: Date.now(),
+      asesores:     S.asesores,
+      citas:        S.citas,
+      daily:        S.daily,
+      rendimientos: S.rendimientos,
+      semanas:      S.semanas,
+      interesados:  comprimirHoja(S.interesados, CACHE_COLS.interesados),
+      crm:          comprimirHoja(S.crm, CACHE_COLS.crm)
+    };
+    const txt = JSON.stringify(paq);
+    sessionStorage.setItem(CACHE_KEY, txt);
+    console.log(`💾 Caché de sesión guardada (${(txt.length / 1024).toFixed(0)} KB)`);
+  } catch (e) {
+    // Cuota llena o almacenamiento bloqueado. La caché es un extra: no se
+    // interrumpe nada, sólo se descarta para no dejarla a medias.
+    try { sessionStorage.removeItem(CACHE_KEY); } catch (_) {}
+    console.warn('No se pudo guardar la caché de sesión:', e.message);
+  }
+}
+
+function restaurarCache() {
+  try {
+    if (typeof sessionStorage === 'undefined') return false;
+    const txt = sessionStorage.getItem(CACHE_KEY);
+    if (!txt) return false;
+    const p = JSON.parse(txt);
+    if (!p || p.v !== 1) return false;
+
+    S.asesores     = p.asesores     || [];
+    S.citas        = p.citas        || [];
+    S.daily        = p.daily        || [];
+    S.rendimientos = p.rendimientos || [];
+    S.semanas      = p.semanas      || [];
+    S.interesados  = descomprimirHoja(p.interesados);
+    S.crm          = descomprimirHoja(p.crm);
+    S.desdeCache   = p.guardado;
+
+    const hayAlgo = S.citas.length || S.interesados.length || S.crm.length;
+    if (hayAlgo) console.log(`⚡ Pintando desde caché de sesión (${new Date(p.guardado).toLocaleTimeString('es-MX')})`);
+    return !!hayAlgo;
+  } catch (e) {
+    console.warn('Caché de sesión ilegible, se ignora:', e.message);
+    return false;
+  }
+}
+
 // Todas las hojas se piden a la vez: el tiempo total pasa a ser el de la hoja más
 // lenta, no la suma de las 7. Devuelve la promesa global sin esperarla, para que
 // quien llame decida cuánto aguantar.
@@ -911,6 +1036,14 @@ function lanzarDescargas() {
 }
 
 function avisarErrores() {
+  // Mientras se muestran datos de la caché, ese es el mensaje que importa:
+  // lo que hay en pantalla es de hace un momento y se está refrescando.
+  if (S.desdeCache) {
+    const hora = new Date(S.desdeCache).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    mostrarError(`⚡ Mostrando los datos guardados de las ${hora}. Actualizando desde Google en segundo plano…`);
+    return;
+  }
+
   const fallidas  = Object.values(S.fallidas || {});
   const enCamino  = FUENTES.filter(f => S.pendientes && S.pendientes.has(f.key)).map(f => f.nombre);
   if (!fallidas.length && !enCamino.length) { limpiarError(); return; }
@@ -933,12 +1066,31 @@ function pintarTodo() {
 
 async function cargar() {
   try {
+    // 1) Si hay datos de esta misma sesión, se pintan de inmediato y la
+    //    pantalla de carga desaparece sin esperar a la red.
+    const hayCache = restaurarCache();
+    if (hayCache) {
+      pintarTodo();
+      document.getElementById('ld').classList.add('hidden');
+    }
+
+    // 2) Se pide lo fresco de todos modos, en segundo plano.
     prog(8, 'Descargando hojas en paralelo…');
     const todas = lanzarDescargas();
     let completo = false;
     todas.then(() => { completo = true; });
 
-    // Pinta en cuanto lleguen todas o se agote el plazo, lo que ocurra primero.
+    if (hayCache) {
+      // Con datos en pantalla no hay prisa: se espera a que llegue todo y se
+      // repinta una sola vez, sin parpadeos.
+      await todas;
+      S.desdeCache = null;
+      pintarTodo();
+      guardarCache();
+      return;
+    }
+
+    // 3) Primera visita: pinta en cuanto lleguen todas o venza el plazo.
     await Promise.race([todas, new Promise(r => setTimeout(r, DEADLINE_MS))]);
 
     prog(92, 'Renderizando dashboard…');
@@ -946,8 +1098,16 @@ async function cargar() {
     prog(100, '¡Listo!');
     setTimeout(() => document.getElementById('ld').classList.add('hidden'), 350);
 
-    // Si alguna hoja iba retrasada, se repinta sola al llegar.
-    if (!completo) todas.then(() => { console.log('↻ Hoja rezagada recibida, actualizando'); pintarTodo(); });
+    if (completo) {
+      guardarCache();
+    } else {
+      // Si alguna hoja iba retrasada, se repinta sola al llegar.
+      todas.then(() => {
+        console.log('↻ Hoja rezagada recibida, actualizando');
+        pintarTodo();
+        guardarCache();
+      });
+    }
   } catch(e) {
     document.getElementById('ld').classList.add('hidden');
     console.error('❌ Error en carga:', e);
@@ -959,12 +1119,14 @@ async function recargar() {
   const btn = document.getElementById('rbtn');
   btn.classList.add('spin'); btn.disabled = true;
   try {
+    S.desdeCache = null;          // el botón 🔄 siempre muestra datos frescos
     const todas = lanzarDescargas();
     let completo = false;
     todas.then(() => { completo = true; });
     await Promise.race([todas, new Promise(r => setTimeout(r, DEADLINE_MS))]);
     pintarTodo();
-    if (!completo) todas.then(() => pintarTodo());
+    if (completo) guardarCache();
+    else todas.then(() => { pintarTodo(); guardarCache(); });
   } catch(e) { mostrarError(e.message); }
   finally { btn.classList.remove('spin'); btn.disabled = false; }
 }
